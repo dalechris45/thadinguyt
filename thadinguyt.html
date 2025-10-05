@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thadingyut Festival of Lights (3D)</title>
+    <!-- Load Font Awesome CDN for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" xintegrity="sha512-SnH5WK+bZxgPHs44uWIX+LLMDJ8gYmB/sFj+W34Y9mYx8V/A6kUqV0s0uS8JvQ1q1yq99uI+2R7t6Y1Q1b1w==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    
+    <!-- Load Three.js library for 3D rendering -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Load OrbitControls for camera interaction (allows user to drag and rotate the view) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #00001a; /* Very dark blue for night sky */
+            font-family: 'Inter', sans-serif;
+            color: #fff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* Overlay text for the festival theme */
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 10px 20px;
+            background: rgba(0, 0, 20, 0.7);
+            border-radius: 8px;
+            text-align: center;
+            z-index: 100;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+            /* Responsive text size */
+            font-size: clamp(0.8rem, 2vw, 1.2rem); 
+        }
+
+        #info h1 {
+            font-size: 1.5em; /* Use relative font size */
+            color: #ffd700; /* Gold color for lights */
+            margin: 0;
+        }
+        
+        /* Style the Font Awesome icon */
+        #info h1 i {
+            margin-right: 10px;
+            text-shadow: 0 0 8px rgba(255, 215, 0, 1); /* Brighter shadow for lightbulb */
+        }
+
+        #info p {
+            font-size: 0.8em;
+            color: #aaa;
+            margin: 5px 0 0;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <h1><i class="fa-solid fa-lightbulb"></i> Thadingyut: The Festival of Lights</h1>
+        <p>Drag your mouse to rotate and zoom in the 3D space.</p>
+    </div>
+
+    <script>
+        // --- Global Variables ---
+        let scene, camera, renderer, controls;
+        let lanterns = []; 
+        let starField; 
+        let clock, time;
+        const NUM_LANTERNS = 500; 
+        const NUM_STARS = 10000; 
+        const LANTERN_SPEED = 0.05;
+
+        /**
+         * Initializes the Three.js scene, camera, and renderer.
+         */
+        function init() {
+            // 1. Scene Setup
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x00001a, 1, 250);
+            
+            clock = new THREE.Clock();
+
+            // 2. Camera Setup (Perspective camera for 3D depth)
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 100;
+            camera.position.y = 10;
+            
+            // 3. Renderer Setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.body.appendChild(renderer.domElement);
+            // renderer.shadowMap.enabled = true; // Removed this line to prevent complexity and uniform errors
+
+            // 4. Controls Setup 
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true; 
+            controls.dampingFactor = 0.05;
+            controls.maxDistance = 200;
+            controls.minDistance = 20;
+
+            // 5. Lighting (General lighting for the scene)
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.1); // Slightly increased ambient light
+            scene.add(ambientLight);
+            
+            // Add soft sky/ground light (Hemisphere Light is low-cost and great for soft fill)
+            const hemiLight = new THREE.HemisphereLight(0xffffbb, 0x080820, 0.5); 
+            scene.add(hemiLight);
+            
+            // 6. Create Atmosphere (Distant Stars/Glow)
+            createStarfield();
+
+            // 7. Create the Lanterns (3D Meshes - Cylinders with internal light effect)
+            createLanterns();
+
+            // 8. Handle Window Resizing
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        /**
+         * Creates a dense particle system for the background atmosphere/stars.
+         */
+        function createStarfield() {
+            const starGeometry = new THREE.BufferGeometry();
+            const positions = [];
+
+            for (let i = 0; i < NUM_STARS; i++) {
+                // Generate positions far away
+                const x = THREE.MathUtils.randFloatSpread(500);
+                const y = THREE.MathUtils.randFloatSpread(500); 
+                const z = THREE.MathUtils.randFloatSpread(500);
+                positions.push(x, y, z);
+            }
+
+            starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            
+            const starMaterial = new THREE.PointsMaterial({
+                color: 0xaaaaaa, // Dim white
+                size: 0.5,
+                blending: THREE.AdditiveBlending,
+                transparent: true,
+                opacity: 0.7,
+            });
+
+            starField = new THREE.Points(starGeometry, starMaterial);
+            scene.add(starField);
+        }
+
+        /**
+         * Creates 3D composite objects (Groups) representing realistic floating lanterns.
+         * Each lantern is a Group containing an outer Cylinder Mesh and an inner Mesh for the flame effect.
+         */
+        function createLanterns() {
+            // Geometry for the paper lantern body
+            const lanternGeometry = new THREE.CylinderGeometry(1.5, 1.5, 3, 8); 
+            
+            // Material for the paper body (now handles the primary glow effect to avoid PointLight limit)
+            const paperMaterial = new THREE.MeshStandardMaterial({
+                color: 0xfff0c0, // Light paper color
+                emissive: 0xff8c00, // The color of the glow
+                emissiveIntensity: 2.5, // *** INCREASED: Fakes the internal light source to avoid uniform errors ***
+                transparent: true,
+                opacity: 0.85, 
+                metalness: 0.0,
+                roughness: 0.8,
+                side: THREE.DoubleSide // Important for thin paper look
+            });
+            
+            // Material for the inner flame (MeshBasicMaterial is cheap and glows well)
+            const flameMaterial = new THREE.MeshBasicMaterial({
+                color: 0xffa500, // Bright orange
+                transparent: true,
+                opacity: 0.9,
+                blending: THREE.AdditiveBlending // Makes it look fiery
+            });
+            
+            const flameGeometry = new THREE.SphereGeometry(0.5, 8, 8); // Small sphere for the flame base
+            
+            const range = 150; 
+
+            for (let i = 0; i < NUM_LANTERNS; i++) {
+                const lanternGroup = new THREE.Group();
+
+                // 1. Outer Paper Mesh (Receives the primary glow and flicker)
+                const paperMesh = new THREE.Mesh(lanternGeometry, paperMaterial.clone()); 
+                paperMesh.castShadow = false;
+                lanternGroup.add(paperMesh);
+                
+                // 2. Inner Flame Mesh (Visual representation of the light source)
+                const flameMesh = new THREE.Mesh(flameGeometry, flameMaterial);
+                flameMesh.position.set(0, -1.0, 0); // Position at the bottom
+                lanternGroup.add(flameMesh);
+
+                // 3. Set Random Initial Position and Rotation
+                const x = THREE.MathUtils.randFloatSpread(range);
+                const y = THREE.MathUtils.randFloatSpread(range * 2); 
+                const z = THREE.MathUtils.randFloatSpread(range);
+                
+                lanternGroup.position.set(x, y, z);
+                
+                lanternGroup.rotation.set(
+                    Math.random() * 0.1, 
+                    Math.random() * Math.PI * 2,
+                    Math.random() * 0.1 
+                );
+
+                // Store references to the specific meshes needed for animation
+                // Note: We no longer store the PointLight
+                lanterns.push({ 
+                    group: lanternGroup, 
+                    paper: paperMesh,
+                    flame: flameMesh,
+                    initialEmissiveIntensity: paperMaterial.emissiveIntensity // Store base intensity
+                });
+
+                scene.add(lanternGroup);
+            }
+        }
+
+        /**
+         * Handles window resizing to keep the scene responsive.
+         */
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /**
+         * Main animation loop. Updates controls and lantern positions.
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            time = clock.getElapsedTime();
+
+            // Animate Starfield slowly
+            starField.rotation.y += 0.0005; 
+            starField.rotation.x += 0.0001; 
+
+            // Iterate over the array of objects containing the Group, Paper Mesh, and Flame Mesh
+            lanterns.forEach(lanternObj => {
+                const lanternGroup = lanternObj.group;
+                
+                // 1. Floating Upwards
+                lanternGroup.position.y += LANTERN_SPEED * delta * (1 + Math.sin(time + lanternGroup.position.x * 0.1) * 0.5);
+                
+                // 2. Subtle Sway and Drift
+                lanternGroup.position.x += Math.sin(time * 0.5 + lanternGroup.position.y * 0.01) * 0.01;
+                lanternGroup.position.z += Math.cos(time * 0.5 + lanternGroup.position.y * 0.01) * 0.01;
+                
+                // 3. Gentle Rotation
+                lanternGroup.rotation.y += 0.005 * delta;
+                
+                // 4. Flickering Flame Effect (Now applied to emissive intensity and flame mesh scale)
+                const flickerValue = Math.sin(time * 15 + lanternGroup.position.x) * 0.5;
+
+                // Make the paper glow flicker slightly by adjusting its emissive intensity
+                lanternObj.paper.material.emissiveIntensity = lanternObj.initialEmissiveIntensity + flickerValue * 0.5; 
+                
+                // Make the internal flame mesh pulse
+                const pulseScale = 1 + flickerValue * 0.1;
+                lanternObj.flame.scale.set(pulseScale, pulseScale, pulseScale);
+
+
+                // 5. Loop back down
+                if (lanternGroup.position.y > 100) {
+                    lanternGroup.position.y = -100;
+                }
+            });
+            
+            controls.update(); // Update OrbitControls for smooth damping
+            renderer.render(scene, camera);
+        }
+
+        // Start the application after the window loads
+        window.onload = function () {
+            init();
+            animate();
+        };
+    </script>
+</body>
+</html>
